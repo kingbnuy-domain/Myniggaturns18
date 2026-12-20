@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>Road to 18!</title>
+<link href="https://googleapis.com" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #1a1a2e; color: #fff; font-family: 'Courier New', monospace; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; overflow: hidden; user-select: none; -webkit-user-select: none; }
+  h1 { font-size: 1.5rem; margin-bottom: 6px; color: #ffd166; text-shadow: 2px 2px #ef476f; text-align: center; }
+  p { margin-bottom: 10px; font-size: 0.85rem; color: #cbd5e1; text-align: center; padding: 0 10px; }
+  #game-container { position: relative; width: 800px; max-width: 95vw; height: 280px; background: #f7f7f7; border: 4px solid #ffd166; border-radius: 8px; overflow: hidden; }
+  canvas { position: relative; z-index: 5; transform: translateZ(0); display: block; width: 100%; height: 100%; image-rendering: pixelated; }
+  #overlay { position: absolute; inset: 0; transform: translateZ(0); background: rgba(26, 26, 46, 0.9); display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 20px; z-index: 10; }
+  #overlay h2 { font-size: 1.4rem; color: #06d6a0; margin-bottom: 8px; }
+  #overlay p { color: #fff; max-width: 450px; line-height: 1.4; }
+  button { margin-top: 14px; padding: 12px 28px; font-size: 1.1rem; font-family: inherit; font-weight: bold; background: #ef476f; color: #fff; border: none; border-radius: 6px; cursor: pointer; touch-action: manipulation; }
+</style>
+</head>
+<body>
+  <h1>LEVEL 18: DEAL WITH DIDDY</h1>
+  <p><b>TAP</b> to jump! Grab <b>BOOSTS</b> & the <b>SWORD</b> to kill diddy..and reach didi?!</p>
+  <div id="game-container">
+    <video src="https://files.catbox.moe/ckebkw.mov" autoplay loop muted playsinline style="position:absolute; inset:0; width:100%; height:100%; object-fit:cover; z-index:0; pointer-events:none;"></video>
+    <canvas id="game" width="800" height="300"></canvas>
+    <div id="overlay">
+      <h2 id="overlay-title">Ready to expire?</h2>
+      <p id="overlay-msg">Dodge obstacles, grab speed boosts, slime diddy, and level up to 18!</p>
+      <button id="start-btn" type="button">START GAME</button>
+    </div>
+  </div>
+<script>
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  const overlay = document.getElementById('overlay');
+  const overlayTitle = document.getElementById('overlay-title');
+  const overlayMsg = document.getElementById('overlay-msg');
+  const startBtn = document.getElementById('start-btn');
+
+  // --- YOUR IMAGE & SOUND LINKS ---
+  const loadImg = (src) => { const i = new Image(); i.src = src; return i; };
+  const playerOpenImg = loadImg('https://i.ibb.co.com/20Z0D2KS/IMG-2172.png');
+  const playerSleepyImg = 
+ loadImg('https://i.ibb.co.com/99v0Lsps/IMG-2173.png');
+  const obstacleImages = [
+ loadImg('https://i.ibb.co.com/FLY8KJZH/IMG-2178.png'),
+  loadImg('https://i.ibb.co.com/WvWGqdWW/IMG-2167.png'),
+loadImg('https://i.postimg.cc/BLY62C0M/IMG-2180.png'),
+loadImg('https://i.ibb.co.com/jkBTnyj2/EBE674-FE-352-D-47-DF-A51-C-49-B2-F9-A466-F6.jpg')
+  ];
+  const boostImg = loadImg('https://i.postimg.cc/d1mjfF7Y/IMG-2194.png');
+  const swordImg = loadImg('https://i.ibb.co.com/C350QGFP/IMG-2174.png');
+  const bossImg = loadImg('https://i.postimg.cc/K8KwgQJS/IMG-2183.png');
+  const goalImg = loadImg('https://i.postimg.cc/pT3f6dCQ/IMG-2196.png');
+  const bossSound = new Audio('https://files.catbox.moe/rpmx7s.mp3');
+
+  const sfxCtx = new (window.AudioContext || window.webkitAudioContext)();
+  function playSfx(type) {
+    try {
+      if (sfxCtx.state === 'suspended') sfxCtx.resume();
+      const osc = sfxCtx.createOscillator(), g = sfxCtx.createGain(), now = sfxCtx.currentTime;
+      osc.connect(g); g.connect(sfxCtx.destination);
+      if (type === 'jump') {
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(260, now);
+        osc.frequency.exponentialRampToValueAtTime(580, now + 0.12);
+        g.gain.setValueAtTime(0.12, now);
+        g.gain.exponentialRampToValueAtTime(0.01, now + 0.13);
+        osc.start(now); osc.stop(now + 0.13);
+      } else if (type === 'boost') {
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(440, now);
+        osc.frequency.setValueAtTime(660, now + 0.07);
+        osc.frequency.setValueAtTime(880, now + 0.14);
+        g.gain.setValueAtTime(0.18, now);
+        g.gain.exponentialRampToValueAtTime(0.01, now + 0.25);
+        osc.start(now); osc.stop(now + 0.25);
+      }
+    } catch (e) {}
+  }
+  const WIN_SCORE = 750;
+  const BIRTHDAY_MESSAGE = "HAPPY 18TH BIRTHDAY 2 YOU MY BELOVED FAHIM BEBE:3!";
+
+  let isRunning = false, score = 0, baseSpeed = 8.5, frame = 0, obstacles = [], animId = null;
+  let boostPickup = null, boost1Spawned = false, boost2Spawned = false, boostTimer = 0;
+  let swordPickup = null, hasSword = false, swordSpawned = false, slashTimer = 0, slashX = 0, slashY = 0, bossSoundPlayed = false;
+  const player = { x: 60, y: 205, w: 55, h: 55, dy: 0, jumpPower: -13, gravity: 0.7, grounded: true };
+
+  function resetGame(e) {
+    if (e) e.stopPropagation();
+    try {
+      bossSound.muted = true;
+      bossSound.play().then(() => { bossSound.pause(); bossSound.currentTime = 0; bossSound.muted = false; }).catch(() => { bossSound.muted = false; });
+    } catch (err) {}
+    bossSoundPlayed = false;
+    score = 0; baseSpeed = 8.5; frame = 0; obstacles = [];
+    boostPickup = null; boost1Spawned = false; boost2Spawned = false; boostTimer = 0;
+    swordPickup = null; hasSword = false; swordSpawned = false; slashTimer = 0;
+    player.y = 205; player.dy = 0; player.grounded = true;
+    isRunning = true;
+    overlay.style.display = 'none';
+    if (animId) cancelAnimationFrame(animId);
+    animId = requestAnimationFrame(loop);
+  }
+
+  function jump() {
+    if (isRunning && player.grounded) {
+      player.dy = player.jumpPower;
+      player.grounded = false;
+      playSfx('jump');
+    }
+  }
+
+  window.addEventListener('keydown', e => {
+    if (e.code === 'Space' || e.code === 'ArrowUp') { e.preventDefault(); jump(); }
+  });
+  canvas.addEventListener('touchstart', e => { e.preventDefault(); jump(); }, { passive: false });
+  canvas.addEventListener('mousedown', jump);
+  startBtn.addEventListener('click', resetGame);
+  startBtn.addEventListener('touchstart', resetGame, { passive: false });
+
+  function drawBox(x, y, w, h, color, label) {
+    ctx.fillStyle = color; ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 10px Courier New';
+    ctx.fillText(label, x + 4, y + h / 2 + 3);
+  }
+
+  function drawSprite(img, x, y, w, h, color, label) {
+    if (img.complete && img.naturalWidth > 0) ctx.drawImage(img, x, y, w, h);
+    else drawBox(x, y, w, h, color, label);
+  }
+
+  function loop() {
+    if (!isRunning) return;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (boostTimer > 0) boostTimer--;
+    const spd = boostTimer > 0 ? baseSpeed + 4.5 : baseSpeed;
+
+    ctx.fillStyle = '#333';
+    ctx.fillRect(0, 260, canvas.width, 4);
+
+    score += boostTimer > 0 ? 1.8 : 1;
+    if (Math.floor(score) % 200 === 0 && boostTimer === 0) baseSpeed += 0.35;
+
+    ctx.fillStyle = '#fff';
+    ctx.strokeStyle = '#000';
+    ctx.lineWidth = 3;
+    ctx.font = 'bold 18px Courier New';
+    const progText = `Progress to 18: ${Math.min(100, Math.floor((score / WIN_SCORE) * 100))}%`;
+    ctx.strokeText(progText, 20, 35);
+    ctx.fillText(progText, 20, 35);
+
+    let sy = 60;
+    if (boostTimer > 0) { ctx.fillStyle = '#00b4d8'; ctx.strokeText('SPEED BOOST!', 20, sy); ctx.fillText('SPEED BOOST!', 20, sy); sy += 24; }
+    if (hasSword) { ctx.fillStyle = '#ffd166'; ctx.strokeText('SWORD EQUIPPED!', 20, sy); ctx.fillText('SWORD EQUIPPED!', 20, sy); }
+
+    player.dy += player.gravity;
+    player.y += player.dy;
+    if (player.y >= 205) { player.y = 205; player.dy = 0; player.grounded = true; }
+
+    if (boostTimer > 0) {
+      ctx.fillStyle = 'rgba(0, 180, 216, 0.35)';
+      ctx.fillRect(player.x - 16, player.y + 8, 12, player.h - 16);
+    }
+
+    const bossOnScreen = obstacles.some(o => o.isBoss);
+    const isFightingBoss = (hasSword && bossOnScreen) || slashTimer > 0;
+    const currentPlayerImg = isFightingBoss ? playerSleepyImg : playerOpenImg;
+
+    drawSprite(currentPlayerImg, player.x, player.y, player.w, player.h, isFightingBoss ? '#8338ec' : '#3a86ff', isFightingBoss ? 'BOSS MODE' : 'HIM');
+
+    // Minecraft-style floating nametag above character
+    const charName = 'bhau_nf';
+    ctx.font = '9px "Press Start 2P", monospace';
+    ctx.textAlign = 'center';
+    const nameX = player.x + player.w / 2;
+    const nameY = player.y - 8;
+    const textW = ctx.measureText(charName).width;
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+    ctx.fillRect(nameX - textW / 2 - 4, nameY - 11, textW + 8, 14);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(charName, nameX, nameY);
+    ctx.textAlign = 'left';
+
+    if (hasSword) drawSprite(swordImg, player.x + 38, player.y + 8, 35, 35, '#f59e0b', 'SWORD');
+
+    if (score >= Math.floor(WIN_SCORE * 0.25) && !boost1Spawned) { boost1Spawned = true; boostPickup = { x: 820, y: 185, w: 38, h: 38 }; }
+    if (score >= Math.floor(WIN_SCORE * 0.75) && !boost2Spawned) { boost2Spawned = true; boostPickup = { x: 820, y: 185, w: 38, h: 38 }; }
+
+    if (boostPickup) {
+      boostPickup.x -= spd;
+      const by = boostPickup.y + Math.sin(frame * 0.18) * 6;
+      drawSprite(boostImg, boostPickup.x, by, boostPickup.w, boostPickup.h, '#00b4d8', 'BOOST');
+      if (player.x < boostPickup.x + boostPickup.w && player.x + player.w > boostPickup.x && player.y < by + boostPickup.h && player.y + player.h > by) {
+        boostTimer = 140; boostPickup = null; playSfx('boost');
+      } else if (boostPickup.x + boostPickup.w < 0) boostPickup = null;
+    }
+
+    if (score >= Math.floor(WIN_SCORE * 0.5) && !swordSpawned) {
+      swordSpawned = true;
+      swordPickup = { x: 820, y: 205, w: 40, h: 40 };
+      obstacles.push({ x: 1180, y: 190, w: 70, h: 70, img: bossImg, isBoss: true });
+    }
+
+    if (swordPickup) {
+      swordPickup.x -= spd;
+      const by = swordPickup.y + Math.sin(frame * 0.15) * 6;
+      drawSprite(swordImg, swordPickup.x, by, swordPickup.w, swordPickup.h, '#f59e0b', 'SWORD');
+      if (player.x < swordPickup.x + swordPickup.w && player.x + player.w > swordPickup.x && player.y < by + swordPickup.h && player.y + player.h > by) {
+        hasSword = true; swordPickup = null;
+      } else if (swordPickup.x + swordPickup.w < 0) swordPickup = null;
+    }
+
+    frame++;
+    const nearBoss = score > Math.floor(WIN_SCORE * 0.42) && score < Math.floor(WIN_SCORE * 0.64);
+    if (!nearBoss && score < WIN_SCORE - 90 && frame % Math.max(45, Math.floor(85 - spd * 2.5)) === 0) {
+      const img = obstacleImages[Math.floor(Math.random() * obstacleImages.length)];
+obstacles.push({ x: 820, y: 220, w: 40, h: 40, img: img, isBoss: false });
+}
+for (let i = obstacles.length - 1; i >= 0; i--) {
+let o = obstacles[i];
+o.x -= spd;
+if (o.isBoss && o.x <= 800 && !bossSoundPlayed) {
+bossSoundPlayed = true;
+bossSound.currentTime = 0;
+bossSound.play().catch(() => {});
+}
+drawSprite(o.img, o.x, o.y, o.w, o.h, o.isBoss ? '#7209b7' : '#ef476f', o.isBoss ? 'BOSS' : 'OBS');
+if (player.x + 8 < o.x + o.w - 8 && player.x + player.w - 8 > o.x + 8 && player.y + 8 < o.y + o.h - 8 && player.y + player.h - 8 > o.y + 8) {
+if (o.isBoss && hasSword) {
+hasSword = false; slashTimer = 35; slashX = o.x; slashY = o.y;
+obstacles.splice(i, 1); continue;
+} else {
+bossSound.pause();
+isRunning = false;
+overlayTitle.textContent = o.isBoss ? "DIDDY GOT YOU." : "YOU GOT SLIMED NIGGA";
+overlayTitle.style.color = "#ef476f";
+overlayMsg.textContent = o.isBoss ? "Grab the sword so that diddy doesn't grape u" : "Try again to make it 2 ur 18th birthday noob";
+startBtn.textContent = "TRY AGAIN";
+overlay.style.display = 'flex';
+return;
+}
+}
+if (o.x + o.w < 0) obstacles.splice(i, 1);
+}
+if (slashTimer > 0) {
+slashTimer--; ctx.fillStyle = '#ef476f'; ctx.font = 'bold 22px Courier New';
+ctx.fillText('SLASH!! +18', slashX - 10, slashY - 10);
+}
+if (score >= WIN_SCORE - 75) {
+const gx = canvas.width - (score - (WIN_SCORE - 75)) * spd;
+drawSprite(goalImg, gx, 190, 70, 70, '#06d6a0', '18 CAKE');
+if (gx <= player.x + player.w) {
+isRunning = false;
+overlayTitle.textContent = "HAPPY 18TH BIRTHDAY!";
+overlayTitle.style.color = "#06d6a0";
+overlayMsg.textContent = BIRTHDAY_MESSAGE;
+startBtn.textContent = "PLAY AGAIN";
+overlay.style.display = 'flex';
+return;
+}
+}
+animId = requestAnimationFrame(loop);
+}
+</script></body></html>
+
